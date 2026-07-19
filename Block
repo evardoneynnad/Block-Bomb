@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pixel Arcade — Block Bomb &amp; Jumping Dino</title>
+<meta name="theme-color" content="#0D0D12">
+<style>
+  :root{
+    --bg:#0D0D12;
+    --panel:#15151d;
+    --panel-2:#1c1c26;
+    --line:#2a2a38;
+    --cream:#EDEDF2;
+    --dim:#7a7a92;
+    --cyan:#4DFFEA;
+    --magenta:#FF4DA6;
+    --amber:#FFD24D;
+    --red:#E8433B;
+    --blue:#4D8DFF;
+    --green:#4DFF88;
+    --purple:#B84DFF;
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; }
+  html,body{ height:100%; margin:0; }
+  body{
+    background:var(--bg);
+    color:var(--cream);
+    font-family:'Courier New', Consolas, monospace;
+    display:flex; align-items:center; justify-content:center;
+    min-height:100vh;
+    padding:16px;
+    overflow:hidden;
+  }
+
+  .arcade{
+    position:relative;
+    width:100%;
+    max-width:460px;
+    background:var(--panel);
+    border:3px solid var(--line);
+    border-radius:18px;
+    padding:16px 16px 22px;
+    box-shadow:0 0 0 8px #0a0a0e, 0 20px 60px rgba(0,0,0,0.6);
+    overflow:hidden;
+  }
+
+  .crt-overlay{
+    position:absolute; inset:0; pointer-events:none; z-index:50;
+    background:repeating-linear-gradient(
+      to bottom, rgba(0,0,0,0.09) 0px, rgba(0,0,0,0.09) 1px,
+      transparent 1px, transparent 3px
+    );
+    opacity:0.6;
+    animation:flicker 6s infinite steps(30);
+    will-change:opacity;
+    contain:strict;
+  }
+  @keyframes flicker{
+    0%,100%{ opacity:0.55; }
+    42%{ opacity:0.65; }
+    43%{ opacity:0.45; }
+    70%{ opacity:0.58; }
+  }
+  @media (prefers-reduced-motion: reduce){ .crt-overlay{ animation:none; } }
+
+  .hud{
+    display:flex; align-items:flex-start; justify-content:space-between;
+    margin-bottom:12px;
+  }
+  .eyebrow{
+    display:block; font-size:10px; letter-spacing:.28em; color:var(--dim);
+    margin-bottom:4px;
+  }
+  #modeTitle{
+    margin:0; font-size:20px; letter-spacing:.06em;
+    color:var(--cyan); text-shadow:0 0 10px rgba(77,255,234,0.45);
+  }
+  .score-row{ display:flex; gap:10px; }
+  .score-box{
+    background:var(--panel-2); border:1px solid var(--line); border-radius:8px;
+    padding:6px 10px; text-align:right; min-width:64px;
+  }
+  .score-box span{ display:block; font-size:9px; letter-spacing:.14em; color:var(--dim); }
+  .score-box strong{ display:block; font-size:16px; color:var(--amber); }
+
+  .switch-bar{ margin-bottom:14px; }
+  .switch-btn{
+    width:100%; background:var(--panel-2); border:1px solid var(--line);
+    color:var(--magenta); font-family:inherit; font-weight:700;
+    font-size:12px; letter-spacing:.1em; padding:10px; border-radius:10px;
+    cursor:pointer;
+  }
+  .switch-btn:active{ transform:translateY(1px); }
+
+  .game-view.hidden{ display:none; }
+
+  /* ---------- BLOCK BOMB ---------- */
+  #blockView{ display:flex; flex-direction:column; align-items:center; gap:16px; }
+
+  .grid{
+    display:grid;
+    grid-template-columns:repeat(8, 1fr);
+    grid-template-rows:repeat(8, 1fr);
+    width:100%;
+    aspect-ratio:1/1;
+    background:var(--panel-2);
+    border:2px solid var(--line);
+    border-radius:8px;
+    padding:4px;
+    gap:3px;
+    touch-action:none;
+  }
+  .cell{
+    background:#0f0f16;
+    border-radius:3px;
+    transition:background .06s ease;
+  }
+  .cell.filled{ box-shadow:inset 0 0 0 2px rgba(0,0,0,0.35); }
+  .cell.preview-ok{ outline:2px solid var(--green); outline-offset:-2px; }
+  .cell.preview-bad{ outline:2px solid var(--red); outline-offset:-2px; }
+
+  .tray{
+    display:flex; justify-content:space-around; width:100%;
+    min-height:78px; gap:8px;
+  }
+  .tray-slot{
+    flex:1; display:flex; align-items:center; justify-content:center;
+    background:var(--panel-2); border:1px solid var(--line); border-radius:10px;
+    min-height:78px;
+  }
+  .piece-grid{
+    display:grid; gap:2px; cursor:grab;
+  }
+  .piece-cell{ width:16px; height:16px; border-radius:2px; background:transparent; }
+  .piece-cell.on{ box-shadow:inset 0 0 0 2px rgba(0,0,0,0.35); }
+  .tray-slot.used .piece-grid{ opacity:0.15; pointer-events:none; }
+
+  .drag-ghost{
+    position:fixed; left:0; top:0; z-index:80; pointer-events:none;
+    display:grid; gap:3px; opacity:0.92;
+    will-change:transform;
+  }
+  .drag-ghost .piece-cell{ border-radius:3px; }
+
+  /* ---------- DINO ---------- */
+  #dinoView{ display:flex; flex-direction:column; align-items:center; gap:10px; }
+  #dinoCanvas{
+    width:100%; aspect-ratio:16/5;
+    background:#0f0f16;
+    border:2px solid var(--line); border-radius:8px;
+    image-rendering:pixelated;
+    touch-action:none;
+  }
+  .hint{ font-size:11px; letter-spacing:.08em; color:var(--dim); margin:0; }
+
+  /* ---------- GAME OVER ---------- */
+  .game-over{
+    position:absolute; inset:16px; z-index:60;
+    background:rgba(13,13,18,0.92);
+    border-radius:12px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px;
+    text-align:center;
+  }
+  .game-over.hidden{ display:none; }
+  .game-over p:first-child{
+    font-size:22px; letter-spacing:.1em; color:var(--red);
+    text-shadow:0 0 12px rgba(232,67,59,0.5);
+    margin:0;
+  }
+  .game-over p.final-score{ margin:0; font-size:14px; color:var(--cream); }
+  .game-over button{
+    margin-top:6px; background:var(--amber); color:#1a1400; border:none;
+    font-family:inherit; font-weight:700; font-size:13px; letter-spacing:.08em;
+    padding:10px 22px; border-radius:8px; cursor:pointer;
+  }
+</style>
+</head>
+<body>
+
+<div class="arcade">
+  <div class="crt-overlay"></div>
+
+  <header class="hud">
+    <div>
+      <span class="eyebrow">PIXEL ARCADE</span>
+      <h1 id="modeTitle">BLOCK BOMB</h1>
+    </div>
+    <div class="score-row">
+      <div class="score-box"><span>SCORE</span><strong id="scoreVal">0</strong></div>
+      <div class="score-box"><span>HIGH</span><strong id="highVal">0</strong></div>
+    </div>
+  </header>
+
+  <div class="switch-bar">
+    <button class="switch-btn" id="switchBtn">⇄ SWITCH: JUMPING DINO</button>
+  </div>
+
+  <main class="game-view" id="blockView">
+    <div class="grid" id="grid"></div>
+    <div class="tray" id="tray"></div>
+    <div class="game-over hidden" id="blockGameOver">
+      <p>GAME OVER</p>
+      <p class="final-score" id="blockFinalScore">SCORE: 0</p>
+      <button id="blockRestartBtn">RESTART</button>
+    </div>
+  </main>
+
+  <main class="game-view hidden" id="dinoView">
+    <canvas id="dinoCanvas" width="640" height="200"></canvas>
+    <p class="hint">[SPACE] OR TAP SCREEN TO JUMP</p>
+    <div class="game-over hidden" id="dinoGameOver">
+      <p>GAME OVER</p>
+      <p class="final-score" id="dinoFinalScore">SCORE: 0</p>
+      <button id="dinoRestartBtn">RESTART</button>
+    </div>
+  </main>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  // ======================= SHARED =======================
+  const scoreVal = document.getElementById('scoreVal');
+  const highVal = document.getElementById('highVal');
+  const modeTitle = document.getElementById('modeTitle');
+  const switchBtn = document.getElementById('switchBtn');
+  const blockView = document.getElementById('blockView');
+  const dinoView = document.getElementById('dinoView');
+
+  const HIGH_KEYS = { block: 'pixel-arcade-blockbomb-high', dino: 'pixel-arcade-dino-high' };
+  let mode = 'block';
+
+  // ---- Sound (generated tones only, no audio files, works fully offline) ----
+  let audioCtx = null;
+  function ensureAudioCtx(){
+    if(!audioCtx){
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if(Ctx) audioCtx = new Ctx();
+    }
+    if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+  function tone(freq, duration, type, startGain, delay){
+    const ctx = ensureAudioCtx();
+    if(!ctx) return;
+    const t0 = ctx.currentTime + (delay || 0);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || 'square';
+    osc.frequency.setValueAtTime(freq, t0);
+    gain.gain.setValueAtTime(startGain || 0.12, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.02);
+  }
+  function playPlace(){ tone(320, 0.08, 'square', 0.1); }
+  function playInvalid(){ tone(120, 0.12, 'sawtooth', 0.08); }
+  function playClear(combo){
+    const base = 520;
+    for(let i=0;i<Math.min(combo,4);i++){
+      tone(base + i*140, 0.11, 'square', 0.12, i*0.06);
+    }
+  }
+  function playJump(){ tone(500, 0.09, 'square', 0.1); tone(760, 0.07, 'square', 0.08, 0.05); }
+  function playHit(){ tone(180, 0.2, 'sawtooth', 0.12); tone(90, 0.25, 'sawtooth', 0.1, 0.05); }
+  function playGameOver(){
+    [420,320,220,140].forEach((f,i) => tone(f, 0.18, 'square', 0.1, i*0.11));
+  }
+
+  function getHigh(key){ return Number(localStorage.getItem(key) || 0); }
+  function setHigh(key, val){ localStorage.setItem(key, String(val)); }
+
+  function updateHud(score){
+    scoreVal.textContent = score;
+    highVal.textContent = getHigh(HIGH_KEYS[mode]);
+  }
+
+  function setMode(next){
+    mode = next;
+    if(mode === 'block'){
+      modeTitle.textContent = 'BLOCK BOMB';
+      switchBtn.textContent = '⇄ SWITCH: JUMPING DINO';
+      blockView.classList.remove('hidden');
+      dinoView.classList.add('hidden');
+      dino.pause();
+      updateHud(block.score);
+    } else {
+      modeTitle.textContent = 'JUMPING DINO';
+      switchBtn.textContent = '⇄ SWITCH: BLOCK BOMB';
+      dinoView.classList.remove('hidden');
+      blockView.classList.add('hidden');
+      updateHud(dino.score);
+      dino.resume();
+    }
+  }
+  switchBtn.addEventListener('click', () => setMode(mode === 'block' ? 'dino' : 'block'));
+
+  // ======================= BLOCK BOMB =======================
+  const block = (function(){
+    const SIZE = 8;
+    const COLORS = ['#E8433B','#4D8DFF','#4DFF88','#FFD24D','#B84DFF','#4DFFEA','#FF4DA6'];
+    const SHAPES = [
+      [[0,0]],
+      [[0,0],[0,1]],
+      [[0,0],[1,0]],
+      [[0,0],[0,1],[0,2]],
+      [[0,0],[1,0],[2,0]],
+      [[0,0],[1,0],[1,1]],
+      [[0,0],[0,1],[1,0]],
+      [[0,1],[1,1],[1,0]],
+      [[0,0],[0,1],[1,1]],
+      [[0,0],[0,1],[1,0],[1,1]],
+      [[0,0],[0,1],[0,2],[0,3]],
+      [[0,0],[1,0],[2,0],[3,0]],
+      [[0,0],[0,1],[0,2],[1,1]],
+      [[0,1],[0,2],[1,0],[1,1]],
+      [[0,0],[0,1],[1,1],[1,2]],
+      [[0,0],[1,0],[2,0],[2,1]],
+      [[0,1],[1,1],[2,1],[2,0]],
+      [[0,0],[1,0],[2,0],[0,1],[0,2]]
+    ];
+
+    const gridEl = document.getElementById('grid');
+    const trayEl = document.getElementById('tray');
+    const gameOverEl = document.getElementById('blockGameOver');
+    const finalScoreEl = document.getElementById('blockFinalScore');
+    const restartBtn = document.getElementById('blockRestartBtn');
+
+    let cells = [];        // DOM cell refs, index = row*8+col
+    let board = [];        // color string or null, index = row*8+col
+    let tray = [];         // array of {shape, color, used}
+    let score = 0;
+    let cellSize = 0;
+    let dragState = null;
+    let ghostEl = null;
+    let over = false;
+
+    function idx(r,c){ return r*SIZE+c; }
+
+    function buildGrid(){
+      gridEl.innerHTML = '';
+      cells = [];
+      board = new Array(SIZE*SIZE).fill(null);
+      for(let r=0;r<SIZE;r++){
+        for(let c=0;c<SIZE;c++){
+          const d = document.createElement('div');
+          d.className = 'cell';
+          d.dataset.r = r; d.dataset.c = c;
+          gridEl.appendChild(d);
+          cells.push(d);
+        }
+      }
+    }
+
+    function renderBoard(){
+      for(let i=0;i<cells.length;i++){
+        const color = board[i];
+        cells[i].classList.remove('preview-ok','preview-bad');
+        if(color){
+          cells[i].classList.add('filled');
+          cells[i].style.background = color;
+        } else {
+          cells[i].classList.remove('filled');
+          cells[i].style.background = '';
+        }
+      }
+    }
+
+    function shapeBounds(shape){
+      let maxR = 0, maxC = 0;
+      shape.forEach(([r,c]) => { maxR = Math.max(maxR, r); maxC = Math.max(maxC, c); });
+      return { rows: maxR + 1, cols: maxC + 1 };
+    }
+
+    function newPiece(){
+      const shape = SHAPES[Math.floor(Math.random()*SHAPES.length)];
+      const color = COLORS[Math.floor(Math.random()*COLORS.length)];
+      return { shape, color, used:false };
+    }
+
+    function fillTray(){
+      tray = [newPiece(), newPiece(), newPiece()];
+      renderTray();
+      checkGameOver();
+    }
+
+    function renderTray(){
+      trayEl.innerHTML = '';
+      tray.forEach((piece, pIdx) => {
+        const slot = document.createElement('div');
+        slot.className = 'tray-slot' + (piece.used ? ' used' : '');
+        const bounds = shapeBounds(piece.shape);
+        const pg = document.createElement('div');
+        pg.className = 'piece-grid';
+        pg.style.gridTemplateColumns = `repeat(${bounds.cols}, 16px)`;
+        pg.style.gridTemplateRows = `repeat(${bounds.rows}, 16px)`;
+        for(let r=0;r<bounds.rows;r++){
+          for(let c=0;c<bounds.cols;c++){
+            const cell = document.createElement('div');
+            const on = piece.shape.some(([sr,sc]) => sr===r && sc===c);
+            cell.className = 'piece-cell' + (on ? ' on' : '');
+            if(on) cell.style.background = piece.color;
+            pg.appendChild(cell);
+          }
+        }
+        if(!piece.used){
+          pg.addEventListener('pointerdown', (e) => startDrag(e, pIdx));
+        }
+        slot.appendChild(pg);
+        trayEl.appendChild(slot);
+      });
+    }
+
+    function canPlace(shape, anchorR, anchorC){
+      for(const [r,c] of shape){
+        const rr = anchorR + r, cc = anchorC + c;
+        if(rr < 0 || rr >= SIZE || cc < 0 || cc >= SIZE) return false;
+        if(board[idx(rr,cc)]) return false;
+      }
+      return true;
+    }
+
+    function anyFits(){
+      for(const piece of tray){
+        if(piece.used) continue;
+        for(let r=0;r<SIZE;r++){
+          for(let c=0;c<SIZE;c++){
+            if(canPlace(piece.shape, r, c)) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function checkGameOver(){
+      if(!anyFits()){
+        over = true;
+        finalScoreEl.textContent = 'SCORE: ' + score;
+        gameOverEl.classList.remove('hidden');
+        playGameOver();
+        if(score > getHigh(HIGH_KEYS.block)) setHigh(HIGH_KEYS.block, score);
+        updateHud(score);
+      }
+    }
+
+    function clearLines(){
+      const fullRows = [];
+      const fullCols = [];
+      for(let r=0;r<SIZE;r++){
+        let full = true;
+        for(let c=0;c<SIZE;c++){ if(!board[idx(r,c)]){ full=false; break; } }
+        if(full) fullRows.push(r);
+      }
+      for(let c=0;c<SIZE;c++){
+        let full = true;
+        for(let r=0;r<SIZE;r++){ if(!board[idx(r,c)]){ full=false; break; } }
+        if(full) fullCols.push(c);
+      }
+      fullRows.forEach(r => { for(let c=0;c<SIZE;c++) board[idx(r,c)] = null; });
+      fullCols.forEach(c => { for(let r=0;r<SIZE;r++) board[idx(r,c)] = null; });
+      const cleared = fullRows.length + fullCols.length;
+      if(cleared > 0){
+        score += cleared * 80 + (cleared > 1 ? cleared * 40 : 0);
+        playClear(cleared);
+      }
+    }
+
+    function commitPlacement(piece, anchorR, anchorC){
+      piece.shape.forEach(([r,c]) => {
+        board[idx(anchorR+r, anchorC+c)] = piece.color;
+      });
+      score += piece.shape.length * 6;
+      piece.used = true;
+      clearLines();
+      renderBoard();
+      updateHud(score);
+      if(tray.every(p => p.used)){
+        fillTray();
+      } else {
+        renderTray();
+        checkGameOver();
+      }
+    }
+
+    function clearPreview(){
+      cells.forEach(c => c.classList.remove('preview-ok','preview-bad'));
+    }
+
+    function showPreview(shape, anchorR, anchorC){
+      clearPreview();
+      const ok = canPlace(shape, anchorR, anchorC);
+      shape.forEach(([r,c]) => {
+        const rr = anchorR + r, cc = anchorC + c;
+        if(rr>=0 && rr<SIZE && cc>=0 && cc<SIZE){
+          cells[idx(rr,cc)].classList.add(ok ? 'preview-ok' : 'preview-bad');
+        }
+      });
+      return ok;
+    }
+
+    function startDrag(e, pieceIndex){
+      if(over) return;
+      e.preventDefault();
+      const piece = tray[pieceIndex];
+      if(!piece || piece.used) return;
+
+      const rect = gridEl.getBoundingClientRect();
+      cellSize = rect.width / SIZE;
+      const bounds = shapeBounds(piece.shape);
+
+      ghostEl = document.createElement('div');
+      ghostEl.className = 'drag-ghost';
+      ghostEl.style.gridTemplateColumns = `repeat(${bounds.cols}, ${cellSize-3}px)`;
+      ghostEl.style.gridTemplateRows = `repeat(${bounds.rows}, ${cellSize-3}px)`;
+      for(let r=0;r<bounds.rows;r++){
+        for(let c=0;c<bounds.cols;c++){
+          const cell = document.createElement('div');
+          const on = piece.shape.some(([sr,sc]) => sr===r && sc===c);
+          cell.className = 'piece-cell' + (on?' on':'');
+          cell.style.width = (cellSize-3)+'px';
+          cell.style.height = (cellSize-3)+'px';
+          if(on) cell.style.background = piece.color;
+          ghostEl.appendChild(cell);
+        }
+      }
+      document.body.appendChild(ghostEl);
+
+      const LIFT = 70;
+      dragState = { pieceIndex, bounds, gridRect: rect, anchorR:-99, anchorC:-99 };
+      let pendingX = e.clientX, pendingY = e.clientY, moveQueued = false;
+
+      function applyGhostPosition(clientX, clientY){
+        const w = bounds.cols * cellSize;
+        const h = bounds.rows * cellSize;
+        const gx = clientX - w/2;
+        const gy = clientY - h/2 - LIFT;
+        ghostEl.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+
+        const col = Math.round((gx - rect.left) / cellSize);
+        const row = Math.round((gy - rect.top) / cellSize);
+        if(row !== dragState.anchorR || col !== dragState.anchorC){
+          dragState.anchorR = row;
+          dragState.anchorC = col;
+          if(row >= -bounds.rows && row < SIZE && col >= -bounds.cols && col < SIZE){
+            showPreview(piece.shape, row, col);
+          } else {
+            clearPreview();
+          }
+        }
+      }
+      applyGhostPosition(e.clientX, e.clientY);
+
+      function onMove(ev){
+        pendingX = ev.clientX; pendingY = ev.clientY;
+        if(!moveQueued){
+          moveQueued = true;
+          requestAnimationFrame(() => {
+            moveQueued = false;
+            if(ghostEl) applyGhostPosition(pendingX, pendingY);
+          });
+        }
+      }
+      function onUp(ev){
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onUp);
+        clearPreview();
+        if(ghostEl){ ghostEl.remove(); ghostEl = null; }
+        const { anchorR, anchorC } = dragState;
+        if(canPlace(piece.shape, anchorR, anchorC)){
+          playPlace();
+          commitPlacement(piece, anchorR, anchorC);
+        } else {
+          playInvalid();
+        }
+        dragState = null;
+      }
+      document.addEventListener('pointermove', onMove, { passive:true });
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onUp);
+    }
+
+    function start(){
+      over = false;
+      score = 0;
+      gameOverEl.classList.add('hidden');
+      buildGrid();
+      renderBoard();
+      fillTray();
+      updateHud(score);
+    }
+
+    restartBtn.addEventListener('click', start);
+
+    return { start, get score(){ return score; } };
+  })();
+
+  // ======================= JUMPING DINO =======================
+  const dino = (function(){
+    const canvas = document.getElementById('dinoCanvas');
+    const ctx = canvas.getContext('2d');
+    const gameOverEl = document.getElementById('dinoGameOver');
+    const finalScoreEl = document.getElementById('dinoFinalScore');
+    const restartBtn = document.getElementById('dinoRestartBtn');
+
+    const W = canvas.width, H = canvas.height;
+    const GROUND_Y = H - 30;
+    const GRAV = 0.0022;
+    const JUMP_V = -0.85;
+
+    let player, obstacles, speed, score, running, rafId, lastTime, spawnTimer, over, active;
+
+    function reset(){
+      player = { x: 60, y: GROUND_Y - 40, w: 32, h: 40, vy: 0, onGround: true, frame: 0, frameTimer: 0 };
+      obstacles = [];
+      speed = 0.32;
+      score = 0;
+      spawnTimer = 900;
+      over = false;
+      gameOverEl.classList.add('hidden');
+      updateHud(score);
+    }
+
+    function spawnObstacle(){
+      const clusters = Math.random() < 0.25 ? 2 : 1;
+      let ox = W + 20;
+      for(let i=0;i<clusters;i++){
+        const h = 28 + Math.floor(Math.random()*24);
+        obstacles.push({ x: ox, y: GROUND_Y - h, w: 18, h });
+        ox += 24;
+      }
+    }
+
+    function jump(){
+      if(over){ start(); return; }
+      if(player.onGround){
+        player.vy = JUMP_V;
+        player.onGround = false;
+        playJump();
+      }
+    }
+
+    function collide(a, b){
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function drawDino(){
+      ctx.fillStyle = '#4DFF88';
+      const px = player.x, py = player.y;
+      // body
+      ctx.fillRect(px+8, py+8, 20, 20);
+      // head
+      ctx.fillRect(px+18, py, 14, 14);
+      // eye
+      ctx.fillStyle = '#0D0D12';
+      ctx.fillRect(px+26, py+4, 3, 3);
+      // tail
+      ctx.fillStyle = '#4DFF88';
+      ctx.fillRect(px, py+14, 10, 8);
+      // legs (alternate when running)
+      if(player.onGround){
+        if(player.frame === 0){
+          ctx.fillRect(px+10, py+28, 6, 10);
+          ctx.fillRect(px+20, py+28, 6, 6);
+        } else {
+          ctx.fillRect(px+10, py+28, 6, 6);
+          ctx.fillRect(px+20, py+28, 6, 10);
+        }
+      } else {
+        ctx.fillRect(px+10, py+28, 6, 8);
+        ctx.fillRect(px+20, py+28, 6, 8);
+      }
+    }
+
+    function drawObstacle(o){
+      ctx.fillStyle = '#FF4DA6';
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.fillStyle = '#0D0D12';
+      for(let i=0;i<o.h;i+=8){ ctx.fillRect(o.x+o.w/2-1, o.y+i, 2, 4); }
+    }
+
+    function drawGround(offset){
+      ctx.strokeStyle = '#2a2a38';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y+40);
+      ctx.lineTo(W, GROUND_Y+40);
+      ctx.stroke();
+      ctx.fillStyle = '#22222e';
+      for(let x = -((offset)%24); x < W; x += 24){
+        ctx.fillRect(x, GROUND_Y+40, 10, 3);
+      }
+    }
+
+    let groundOffset = 0;
+
+    function loop(ts){
+      if(!active) return;
+      if(!lastTime) lastTime = ts;
+      const dt = Math.min(ts - lastTime, 40);
+      lastTime = ts;
+
+      if(!over){
+        speed += dt * 0.000006;
+        score += dt * 0.01 * (1 + speed*2);
+        groundOffset += speed * dt;
+
+        player.vy += GRAV * dt;
+        player.y += player.vy * dt;
+        if(player.y >= GROUND_Y - player.h){
+          player.y = GROUND_Y - player.h;
+          player.vy = 0;
+          player.onGround = true;
+        }
+        player.frameTimer += dt;
+        if(player.frameTimer > 120){ player.frame = 1 - player.frame; player.frameTimer = 0; }
+
+        spawnTimer -= dt;
+        if(spawnTimer <= 0){
+          spawnObstacle();
+          spawnTimer = Math.max(650, 1300 - speed*400) + Math.random()*400;
+        }
+
+        obstacles.forEach(o => { o.x -= speed * dt; });
+        obstacles = obstacles.filter(o => o.x + o.w > -10);
+
+        for(const o of obstacles){
+          if(collide(player, o)){
+            over = true;
+            finalScoreEl.textContent = 'SCORE: ' + Math.floor(score);
+            gameOverEl.classList.remove('hidden');
+            playHit();
+            setTimeout(playGameOver, 180);
+            if(Math.floor(score) > getHigh(HIGH_KEYS.dino)) setHigh(HIGH_KEYS.dino, Math.floor(score));
+            break;
+          }
+        }
+        updateHud(Math.floor(score));
+      }
+
+      ctx.clearRect(0,0,W,H);
+      drawGround(groundOffset);
+      obstacles.forEach(drawObstacle);
+      drawDino();
+
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function start(){
+      reset();
+      lastTime = 0;
+      if(!rafId) rafId = requestAnimationFrame(loop);
+    }
+
+    function pause(){ active = false; if(rafId) cancelAnimationFrame(rafId); rafId = null; }
+    function resume(){ active = true; lastTime = 0; if(!rafId) rafId = requestAnimationFrame(loop); }
+
+    canvas.addEventListener('pointerdown', jump);
+    document.addEventListener('keydown', (e) => {
+      if((e.code === 'Space' || e.code === 'ArrowUp') && mode === 'dino'){
+        e.preventDefault();
+        jump();
+      }
+    });
+    restartBtn.addEventListener('click', start);
+
+    active = false;
+    reset();
+
+    return { start, pause, resume, get score(){ return Math.floor(score); } };
+  })();
+
+  // ======================= BOOT =======================
+  block.start();
+  setMode('block');
+})();
+</script>
+</body>
+</html>
